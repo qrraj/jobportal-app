@@ -6,6 +6,9 @@ import { TryCatch } from "../config/tryCatch.js";
 import bcrypt from "bcrypt";
 import jwt from "jsonwebtoken";
 import dotenv from "dotenv";
+import { forgotPasswordTemplate } from "../template.js";
+import { publishToTopic } from "../producer.js";
+import { randomUUID } from "node:crypto";
 
 dotenv.config();
 
@@ -121,4 +124,37 @@ export const loginUser = TryCatch(async (req, res, next) => {
     user: userdata,
     token,
   });
+});
+
+export const forgotPassword = TryCatch(async (req, res, next) => {
+  const { email } = req.body;
+  if (!email) {
+    throw new ErrorHandler(404, "Email is required");
+  }
+  const users =
+    await sql`SELECT user_id,email FROM users WHERE email= ${email}`;
+
+  if (users.length == 0 || !users[0]?.email) {
+    return res.status(200).json({
+      message: "If that mail exists , we have sent a resent link",
+    });
+  }
+  const user = users[0];
+  const resetToken = jwt.sign(
+    { email: user.email, type: "reset" },
+    process.env.SECRET as string,
+    { expiresIn: "15m" },
+  );
+
+  const resetLink = `${process.env.Frontend_Url}/reset/${resetToken}`;
+  const message = {
+    eventId: randomUUID(),
+    to: email,
+    subject: "RESET YOUR PASSWORD - TALENT_ACQUIRE",
+    html: forgotPasswordTemplate(resetLink),
+  };
+  await publishToTopic("send-mail", message, { key: String(user.user_id) });
+  res
+    .status(200)
+    .json({ message: "if that email exists ,we have sent a reset link" });
 });

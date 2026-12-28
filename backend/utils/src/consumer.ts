@@ -72,7 +72,10 @@ export const startSendMailConsumer = async () => {
           }
           const mail = parseMailPayload(message.value);
           const info = await transporter.sendMail({
-            from: "TALENT_ACQUIRE <no-reply>",
+            from: {
+              name: "TALENT_ACQUIRE <no-reply>",
+              address: process.env.USERNAME,
+            },
             to: mail.to,
             subject: mail.subject,
             html: mail.html,
