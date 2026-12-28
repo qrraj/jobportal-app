@@ -1,0 +1,25 @@
+import express from "express";
+import cloudinary from "cloudinary";
+
+const router = express.Router();
+
+router.post("/upload", async (req, res) => {
+  try {
+    const { buffer, public_id } = req.body;
+    if (public_id) {
+      await cloudinary.v2.uploader.destroy(public_id);
+    }
+
+    const cloud = await cloudinary.v2.uploader.upload(buffer);
+    res.status(200).json({
+      url: cloud.secure_url,
+      public_id: cloud.public_id,
+    });
+  } catch (err: unknown) {
+    res.status(500).json({
+      message: err instanceof Error ? err.message : "Internal server error",
+    });
+  }
+});
+
+export default router;
