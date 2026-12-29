@@ -4,7 +4,7 @@ import { sql } from "../config/db.js";
 import ErrorHandler from "../config/errorHandler.js";
 import { TryCatch } from "../config/tryCatch.js";
 import bcrypt from "bcrypt";
-import jwt from "jsonwebtoken";
+import jwt, { type JwtPayload } from "jsonwebtoken";
 import dotenv from "dotenv";
 import { forgotPasswordTemplate } from "../template.js";
 import { publishToTopic } from "../producer.js";
@@ -167,11 +167,10 @@ export const resetPassword = TryCatch(async (req, res, next) => {
   if (!token) {
     throw new ErrorHandler(404, "token does not exist");
   }
-  type Iresult = { email: string; type: string };
   const decoded = jwt.verify(
     token as string,
     process.env.SECRET as string,
-  ) as Iresult;
+  ) as JwtPayload;
   if (decoded.type !== "reset") {
     throw new ErrorHandler(400, "Invalid token type");
   }
