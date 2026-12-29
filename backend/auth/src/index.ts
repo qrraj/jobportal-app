@@ -2,9 +2,17 @@ import app from "./app.js";
 import dotenv from "dotenv";
 import { sql } from "./config/db.js";
 import { connectKafka, disconnectKafka } from "./producer.js";
+import { createClient } from "redis";
 dotenv.config();
 
 const PORT = Number(process.env.PORT ?? 5000);
+
+if (!process.env.REDIS_URL) {
+  throw new Error("REDIS URL IS REQUIRED");
+}
+export const redisClient = createClient({
+  url: process.env.REDIS_URL,
+});
 
 async function initDb() {
   try {
@@ -53,6 +61,7 @@ async function initDb() {
     process.exit(1);
   }
 }
+
 let server: ReturnType<typeof app.listen>;
 
 async function startServer() {
@@ -60,6 +69,10 @@ async function startServer() {
     await initDb();
 
     await connectKafka();
+
+    await redisClient.connect().then(() => {
+      console.log("connected to redis");
+    });
 
     server = app.listen(PORT, () => {
       console.log(`Auth service running on ${PORT}`);

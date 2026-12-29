@@ -9,6 +9,7 @@ import dotenv from "dotenv";
 import { forgotPasswordTemplate } from "../template.js";
 import { publishToTopic } from "../producer.js";
 import { randomUUID } from "node:crypto";
+import { redisClient } from "../index.js";
 
 dotenv.config();
 
@@ -120,7 +121,7 @@ export const loginUser = TryCatch(async (req, res, next) => {
   );
 
   res.status(200).json({
-    message: "user has registered successfully",
+    message: "user has loggedin successfully",
     user: userdata,
     token,
   });
@@ -147,6 +148,7 @@ export const forgotPassword = TryCatch(async (req, res, next) => {
   );
 
   const resetLink = `${process.env.Frontend_Url}/reset/${resetToken}`;
+  await redisClient.set(`forgot:${email}`, resetToken, { EX: 900 });
   const message = {
     eventId: randomUUID(),
     to: email,
@@ -157,4 +159,34 @@ export const forgotPassword = TryCatch(async (req, res, next) => {
   res
     .status(200)
     .json({ message: "if that email exists ,we have sent a reset link" });
+});
+
+export const resetPassword = TryCatch(async (req, res, next) => {
+  const { token } = req.params;
+  const { password } = req.body;
+  if (!token) {
+    throw new ErrorHandler(404, "token does not exist");
+  }
+  type Iresult = { email: string; type: string };
+  const decoded = jwt.verify(
+    token as string,
+    process.env.SECRET as string,
+  ) as Iresult;
+  if (decoded.type !== "reset") {
+    throw new ErrorHandler(400, "Invalid token type");
+  }
+  const email = decoded.email;
+  const storedToken = await redisClient.get(`forgot:${email}`);
+  if (!storedToken || storedToken !== token) {
+    throw new ErrorHandler(400, "token has been expired");
+  }
+  const users = await sql`SELECT user_id FROM users WHERE email=${email}`;
+  if (users.length === 0) {
+    throw new ErrorHandler(404, "User not found");
+  }
+  const user = users[0];
+  const hashPassword = await bcrypt.hash(password, 10);
+  await sql`UPDATE users SET password = ${hashPassword} WHERE user_id= ${user?.user_id}`;
+  await redisClient.del(`forget:${email}`);
+  res.status(400).json({ message: "Password changed successfully" });
 });
