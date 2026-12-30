@@ -1,0 +1,248 @@
+import axios from "axios";
+import getBuffer from "../config/buffer.js";
+import ErrorHandler from "../config/errorHandler.js";
+import { TryCatch } from "../config/tryCatch.js";
+import type { authRequested } from "../middleware/auth.js";
+import { sql } from "../config/db.js";
+
+export const createCompany = TryCatch(async (req: authRequested, res) => {
+  const user = req.user;
+  if (!user) {
+    throw new ErrorHandler(401, "Authenticated required");
+  }
+  if (user?.role !== "recruiter") {
+    throw new ErrorHandler(404, "you are not allowed to create company");
+  }
+  const { name, description, website } = req.body;
+  if (!name || !description || !website) {
+    throw new ErrorHandler(
+      403,
+      "name and description and website are required",
+    );
+  }
+  const file = req.file;
+  if (!file) {
+    throw new ErrorHandler(403, "Logo is reqiured");
+  }
+  const fileBuffer = getBuffer(file);
+  if (!fileBuffer || !fileBuffer.content) {
+    throw new ErrorHandler(403, "getting error while creating fileBuffer");
+  }
+  const { data } = await axios.post(
+    `${process.env.UPLOAD_SERVICE}/api/utils/upload`,
+    { buffer: fileBuffer.content },
+  );
+  const [newCompany] = await sql`
+    INSERT INTO companies(name ,description ,website, logo , logo_public_id , recruiter_id)
+    values(${name},${description},${website},${data.url},${data.public_id},${req.user?.user_id})
+    RETURNING *
+  `;
+  res.status(200).json({
+    message: "Companies has created successfully",
+    company: newCompany,
+  });
+});
+
+export const deleteCompany = TryCatch(async (req: authRequested, res) => {
+  const user = req.user;
+  if (user?.role !== "recruiter") {
+    throw new ErrorHandler(404, "you are not allowed to delete company");
+  }
+  const { companyId } = req.params;
+
+  const [company] = await sql`
+     SELECT logo_public_id FROM companies 
+     WHERE company_id = ${companyId} AND recruiter_id = ${user?.user_id}
+  `;
+  if (!company) {
+    throw new ErrorHandler(
+      404,
+      "Either Company not found or you are not authorize to do that",
+    );
+  }
+  await sql`DELETE FROM companies WHERE company_id =${companyId}`;
+
+  res
+    .status(200)
+    .json({ message: "company and all associated jobs have been deleted" });
+});
+
+export const createJob = TryCatch(async (req: authRequested, res, next) => {
+  const user = req.user;
+  if (!user) {
+    throw new ErrorHandler(401, "Authenticated required");
+  }
+  if (user?.role !== "recruiter") {
+    throw new ErrorHandler(404, "you are not allowed to create job");
+  }
+  const {
+    title,
+    description,
+    salary,
+    location,
+    role,
+    job_type,
+    work_location,
+    company_id,
+    openings,
+  } = req.body;
+
+  if (!title || !description || !salary || !location || !role || !openings) {
+    throw new ErrorHandler(400, "All the fields are required");
+  }
+  const [company] = await sql`
+    INSERT INTO jobs
+    (title , 
+    description , 
+    salary , 
+    location , 
+    role , 
+    job_type , 
+    work_location, 
+    company_id,
+    posted_by_recruiter_id,
+    openings)
+    VALUES (${title}, ${description},${salary},${location},${role},${job_type},
+    ${work_location},${company_id},${user.user_id},${openings})
+    RETURNING *
+  `;
+  res.status(200).json({ message: "new jobs has been created", job: company });
+});
+
+export const updateJob = TryCatch(async (req: authRequested, res) => {
+  const user = req.user;
+  if (!user) {
+    throw new ErrorHandler(401, "Authenticated required");
+  }
+  if (user?.role !== "recruiter") {
+    throw new ErrorHandler(404, "you are not allowed to create company");
+  }
+  const {
+    title,
+    description,
+    salary,
+    location,
+    role,
+    job_type,
+    work_location,
+    company_id,
+    openings,
+    is_active,
+  } = req.body;
+
+  if (!title || !description || !salary || !location || !role || !openings) {
+    throw new ErrorHandler(400, "All the fields are required");
+  }
+  const [existingJob] = await sql`
+    SELECT posted_by_recruiter_id FROM jobs 
+    WHERE job_id=${req.params.jobId}
+  `;
+  if (!existingJob) {
+    throw new ErrorHandler(404, "Job Not found");
+  }
+  if (existingJob?.posted_by_recruiter_id !== req.user?.user_id) {
+    throw new ErrorHandler(404, "oyu are not allowed to update this job");
+  }
+
+  const [updatedJob] = await sql`
+    UPDATE jobs SET title=${title},
+    description = ${description},
+    salary = ${salary},
+    location = ${location},
+    role = ${role},
+    job_type = ${job_type},
+    work_location = ${work_location},
+    openings = ${openings},
+    is_active = ${is_active},
+    company_id = ${company_id}
+    WHERE job_id = ${req.params.jobId}
+    RETURNING *
+  `;
+
+  res
+    .status(200)
+    .json({ message: "job has been updated Successfullly", job: updateJob });
+});
+
+export const getAllCompany = TryCatch(async (req: authRequested, res) => {
+  const companies = await sql`
+    SELECT * FROM companies 
+    WHERE recruiter_id = ${req.user?.user_id}
+  `;
+  res.status(200).json(companies);
+});
+
+export const getCompanyDetails = TryCatch(async (req: authRequested, res) => {
+  const { id } = req.params;
+  if (!id) {
+    throw new ErrorHandler(400, "Company id is required");
+  }
+  const [companyData] = await sql`
+    SELECT c.*,
+    COALESCE(
+      (
+        SELECT json_agg(j.*) 
+        FROM jobs j 
+        WHERE j.company_id = c.company_id
+      ),'[]'::json
+    ) AS jobs 
+    FROM companies c 
+    WHERE c.company_id = ${id}
+  `;
+  if (!companyData) {
+    throw new ErrorHandler(404, "Company not found");
+  }
+  res.status(200).json(companyData);
+});
+
+export const getAllActiveJobs = TryCatch(async (req: authRequested, res) => {
+  const { title, location } = req.query as {
+    title?: string;
+    location?: string;
+  };
+  let queryString = `SELECT 
+    j.job_id,
+    j.title,
+    j.description,
+    j.salary,
+    j.location,
+    j.job_type,
+    j.role,
+    j.work_location,
+    j.created_at,
+    c.name AS company_name, 
+    c.logo AS company_logo,
+    c.company_id AS company_id
+    FROM jobs j JOIN companies c 
+    ON j.company_id = c.company_id
+    WHERE j.is_active = true
+  `;
+
+  const value = [];
+  let paramIndex = 1;
+
+  if (title) {
+    queryString += ` AND j.title ILIKE $${paramIndex}`;
+    value.push(`%${title}%`);
+    paramIndex++;
+  }
+
+  if (location) {
+    queryString += ` AND j.location ILIKE $${paramIndex}`;
+    value.push(`%${location}%`);
+    paramIndex++;
+  }
+
+  queryString += " ORDER BY j.created_at DESC ";
+
+  const jobs = (await sql.query(queryString, value)) as any[];
+  res.json(jobs);
+});
+
+export const getsinglejobs = TryCatch(async (req, res) => {
+  const [job] = await sql`
+    SELECT * FROM jobs 
+    WHERE job_id = ${req.params.id}
+  `;
+  res.status(200).json(job);
+});

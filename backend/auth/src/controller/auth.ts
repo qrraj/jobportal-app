@@ -37,6 +37,7 @@ export const registerUser = TryCatch(async (req, res, next) => {
       await sql`INSERT INTO users(name , email, password, phone_number, role) 
           VALUES(${name} , ${email}, ${hashPassword}, ${phoneNumber},${role}) 
           RETURNING  user_id , name , email , phone_number , role , created_at`;
+    registeredUser = user;
   } else {
     const file = req.file;
     if (!file) {
