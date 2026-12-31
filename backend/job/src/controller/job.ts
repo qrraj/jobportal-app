@@ -4,6 +4,8 @@ import ErrorHandler from "../config/errorHandler.js";
 import { TryCatch } from "../config/tryCatch.js";
 import type { authRequested } from "../middleware/auth.js";
 import { sql } from "../config/db.js";
+import { applicationStatusUpdateTemplate } from "../template.js";
+import { publishToTopic } from "../producer.js";
 
 export const createCompany = TryCatch(async (req: authRequested, res) => {
   const user = req.user;
@@ -245,4 +247,78 @@ export const getsinglejobs = TryCatch(async (req, res) => {
     WHERE job_id = ${req.params.id}
   `;
   res.status(200).json(job);
+});
+
+export const getAllApplicationForJob = TryCatch(async (req, res) => {
+  const user = req.user;
+  if (!user) {
+    throw new ErrorHandler(401, "Authenticated required");
+  }
+  if (user?.role !== "recruiter") {
+    throw new ErrorHandler(404, "you are not allowed to create company");
+  }
+  const { jobId } = req.params;
+  const [job] = await sql`
+    SELECT posted_by_recruiter_id FROM jobs WHERE job_id= ${jobId}
+  `;
+  if (!job) {
+    throw new ErrorHandler(404, "job not found");
+  }
+  if (job.posted_by_recruiter_id != user.user_id) {
+    throw new ErrorHandler(403, "Forbidden you are not allowed");
+  }
+  const applications = await sql`
+    SELECT * FROM applications  
+    WHERE job_id =${jobId} 
+    ORDER BY subscribed DESC,applied_at ASC
+  `;
+  res.json(applications);
+});
+
+export const updateApplication = TryCatch(async (req: authRequested, res) => {
+  const user = req.user;
+  if (!user) {
+    throw new ErrorHandler(401, "Authenticated required");
+  }
+  if (user?.role !== "recruiter") {
+    throw new ErrorHandler(404, "you are not allowed to do this");
+  }
+  const { id } = req.params;
+  const [application] = await sql`
+    SELECT * FROM applications 
+    WHERE application_id =${id}
+  `;
+  if (!application) {
+    throw new ErrorHandler(404, "application not found");
+  }
+  const [job] = await sql`
+    SELECT posted_by_recruiter_id , title
+    FROM jobs 
+    WHERE job_id=${application.job_id}
+  `;
+  if (!job) {
+    throw new ErrorHandler(404, "no job with this id");
+  }
+  if (job.posted_by_recruiter_id != user.user_id) {
+    throw new ErrorHandler(400, "not allowed to perform this operation");
+  }
+  const [updatedApp] = await sql`
+    UPDATE applications 
+    SET status=${req.body.status} 
+    WHERE application_id = ${id}
+    RETURNING *
+  `;
+  const message = {
+    to: application.applicant_email,
+    subject: "Application Update - job Portal",
+    html: applicationStatusUpdateTemplate(job.title),
+  };
+  await publishToTopic("send-mail", message, {
+    key: String(application.application_id),
+  });
+  res.status(200).json({
+    message: "Application Updated",
+    job,
+    updatedApp,
+  });
 });

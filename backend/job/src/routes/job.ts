@@ -6,9 +6,11 @@ import {
   createJob,
   deleteCompany,
   getAllActiveJobs,
+  getAllApplicationForJob,
   getAllCompany,
   getCompanyDetails,
   getsinglejobs,
+  updateApplication,
   updateJob,
 } from "../controller/job.js";
 
@@ -22,5 +24,7 @@ router.get("/company/all", isAuth, getAllCompany);
 router.get("/company/:id", isAuth, getCompanyDetails);
 router.get("/all", isAuth, getAllActiveJobs);
 router.get("/:id", isAuth, getsinglejobs);
+router.get("/application/:jobId", isAuth, getAllApplicationForJob);
+router.put("/application/update/:id", isAuth, updateApplication);
 
 export default router;

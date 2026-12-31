@@ -1,6 +1,7 @@
 import app from "./app.js";
 import dotenv from "dotenv";
 import { sql } from "./config/db.js";
+import { connectKafka, disconnectKafka } from "./producer.js";
 
 dotenv.config();
 
@@ -72,8 +73,44 @@ async function initDB() {
   }
 }
 
-initDB().then(() => {
-  app.listen(PORT, () => {
-    console.log(`Server running on ${PORT}`);
-  });
-});
+let server: ReturnType<typeof app.listen>;
+
+async function startServer() {
+  try {
+    await initDB();
+
+    await connectKafka();
+
+    server = app.listen(PORT, () => {
+      console.log(`Auth service running on ${PORT}`);
+    });
+  } catch (error) {
+    console.error("Application startup failed", error);
+    process.exit(1);
+  }
+}
+
+async function shutdown() {
+  console.log("Shutting down...");
+
+  try {
+    await new Promise<void>((resolve, reject) => {
+      server.close((error) => {
+        if (error) reject(error);
+        else resolve();
+      });
+    });
+
+    await disconnectKafka();
+
+    process.exit(0);
+  } catch (error) {
+    console.error("Shutdown failed", error);
+    process.exit(1);
+  }
+}
+
+process.once("SIGINT", shutdown);
+process.once("SIGTERM", shutdown);
+
+startServer();

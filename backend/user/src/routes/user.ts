@@ -1,7 +1,9 @@
 import { Router } from "express";
 import {
   addSkillToUser,
+  applyForJob,
   deleteSkills,
+  getAllapplications,
   getUserProfile,
   myProfile,
   updatedProfilePic,
@@ -19,5 +21,7 @@ route.put("/updated/pic", uploadFile, isAuth, updatedProfilePic);
 route.put("/updated/resume", uploadFile, isAuth, updatedResume);
 route.post("/skill/add", isAuth, addSkillToUser);
 route.delete("/skill/delete", isAuth, deleteSkills);
+route.get("/apply/job", isAuth, applyForJob);
+route.get("/application/all", isAuth, getAllapplications);
 
 export default route;

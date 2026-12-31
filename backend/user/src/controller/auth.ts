@@ -204,3 +204,70 @@ export const deleteSkills = TryCatch(async (req: authRequested, res) => {
     message: `skill ${skillName.trim()} was deleted successfully`,
   });
 });
+
+export const applyForJob = TryCatch(async (req: authRequested, res) => {
+  const user = req.user;
+  if (!user) {
+    throw new ErrorHandler(400, "Authentication required");
+  }
+  if (user.role !== "jobseeker") {
+    throw new ErrorHandler(401, "you are not allowed to apply for this job");
+  }
+
+  const applicant = user.user_id;
+  const resume = user.resume;
+  if (!resume) {
+    throw new ErrorHandler(400, "resume is required to apply for this job");
+  }
+
+  const { job_id } = req.body;
+  if (!job_id) {
+    throw new ErrorHandler(400, "job id is required");
+  }
+  const [job] = await sql`
+    SELECT is_active FROM jobs 
+    WHERE job_id=${job_id}
+  `;
+  if (!job || !job?.is_active) {
+    throw new ErrorHandler(
+      400,
+      "Either job does not exist or job is currently inactive",
+    );
+  }
+  const now = Date.now();
+
+  const subtime = req.user?.subscription
+    ? new Date(req.user.subscription).getTime()
+    : 0;
+
+  const isSubscribed = subtime > now;
+  let newApplication;
+  try {
+    [newApplication] = await sql`INSERT INTO applications
+      (job_id , applicant_id , applicant_email , resume , subscribed)
+      VALUES(${job_id} ,${applicant},${user.email},${user.resume},${isSubscribed})`;
+  } catch (err: any) {
+    if (err.code === "23505") {
+      throw new ErrorHandler(409, "you have already applied to this job");
+    }
+    throw err;
+  }
+  res.status(200).json({
+    message: "Applied for job successfully",
+    application: newApplication,
+  });
+});
+
+export const getAllapplications = TryCatch(async (req: authRequested, res) => {
+  const application = await sql`
+    SELECT a.*,
+    j.title AS job_title,
+    j.salary AS job_salary,
+    j.location AS job_location
+    FROM applications a 
+    JOIN jobs j ON a.job_id = j.job_id 
+    WHERE a.applicant_id = ${req.user?.user_id}
+  `;
+
+  res.json(application);
+});
